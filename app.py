@@ -273,7 +273,7 @@ class PikminCalculatorApp:
             layout="centered",
         )
 
-        st.title("🌱 Pikmin Bloom 稀有飾品等級計算器")
+        st.title("🌱Pikmin Bloom 稀有飾品等級計算器")
         st.caption("幫你快速算出還需要撿幾顆花苗，才能把這套稀有皮克敏全部湊齊。")
 
         self._render_usage_guide()
