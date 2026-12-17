@@ -268,7 +268,7 @@ class PikminCalculatorApp:
 
     def run(self) -> None:
         st.set_page_config(
-            page_title="皮克敏稀有飾品計算器",
+            page_title="Pikmin Bloom 稀有飾品等級計算器",
             page_icon="🌱",
             layout="centered",
         )
