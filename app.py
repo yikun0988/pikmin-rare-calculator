@@ -31,17 +31,12 @@ class RareCategoryType(Enum):
 
 
 class PointAcquisitionStrategy(ABC):
-    """Strategy Pattern：定義單一盆栽完整處理流程可獲得的點數規則。"""
-
-    @property
-    @abstractmethod
-    def name(self) -> str:
-        """策略名稱（供介面顯示）。"""
+    """Strategy Pattern：保留抽象介面，避免計算核心與單盆點數硬編碼耦合。"""
 
     @property
     @abstractmethod
     def points_per_seedling(self) -> int:
-        """單一盆栽可貢獻的總點數。"""
+        """單一盆栽完整循環可貢獻的總點數。"""
 
     @property
     @abstractmethod
@@ -53,36 +48,16 @@ class NormalSeedlingCycleStrategy(PointAcquisitionStrategy):
     """一般盆栽：拔苗(30) + 4心拿飾品(200) + 放生飾品皮克敏(20) = 250 點。"""
 
     @property
-    def name(self) -> str:
-        return "一般盆栽完整循環（250 點 / 盆）"
-
-    @property
     def points_per_seedling(self) -> int:
         return 30 + 200 + 20
 
     @property
     def breakdown_text(self) -> str:
-        return "拔出花苗 +30、取得飾品 +200、放生飾品皮克敏 +20"
-
-
-class HugeSeedlingCycleStrategy(PointAcquisitionStrategy):
-    """萬步大花苗：拔出直接拿飾品(200) + 放生飾品皮克敏(20) = 220 點。"""
-
-    @property
-    def name(self) -> str:
-        return "萬步大花苗循環（220 點 / 盆）"
-
-    @property
-    def points_per_seedling(self) -> int:
-        return 200 + 20
-
-    @property
-    def breakdown_text(self) -> str:
-        return "拔出大花苗 +200（無額外拔苗點數）、放生飾品皮克敏 +20"
+        return "拔出花苗 +30、升 4 心拿飾品 +200、放生飾品皮克敏 +20（每盆共 250 點）"
 
 
 class RareDecorLevelRule:
-    """封裝稀有飾品等級經驗值曲線，作為唯一真相來源（Single Source of Truth）。"""
+    """封裝稀有飾品等級經驗值曲線，作為唯一真相來源。"""
 
     EARLY_LEVEL_REQUIREMENTS: dict[int, int] = {
         1: 800,
@@ -93,16 +68,12 @@ class RareDecorLevelRule:
     DEFAULT_EXP_TO_NEXT: int = 5000
 
     def exp_to_next_level(self, level: int) -> int:
-        """回傳從指定等級升到下一級所需的總經驗值。"""
         if level < 1:
             raise ValueError("等級必須大於或等於 1。")
         return self.EARLY_LEVEL_REQUIREMENTS.get(level, self.FIXED_EXP_FROM_LEVEL_4)
 
     def resolve_exp_to_next(self, level: int, raw_exp_to_next: int | None) -> int:
-        """
-        Information Expert：解析使用者輸入的剩餘經驗值。
-        未輸入時預設以 5,000 計算，若該等級總需求小於 5,000（Lv.1~3）則自動以該等級上限為準。
-        """
+        # 留空時預設以 5,000 計算；Lv.1~3 總需求小於 5,000，自動以該級上限防呆
         required = self.exp_to_next_level(level)
         if raw_exp_to_next is None:
             return min(self.DEFAULT_EXP_TO_NEXT, required)
@@ -114,7 +85,6 @@ class RareDecorLevelRule:
         return raw_exp_to_next
 
     def earned_exp_in_level(self, level: int, exp_to_next: int) -> int:
-        """將剩餘經驗值換算為本等級已累積的經驗值。"""
         required = self.exp_to_next_level(level)
         if not (1 <= exp_to_next <= required):
             raise ValueError(
@@ -123,7 +93,6 @@ class RareDecorLevelRule:
         return required - exp_to_next
 
     def cumulative_exp_at_level(self, target_level: int) -> int:
-        """回傳從 Lv.1 (0點) 累計至 target_level 所需的總經驗值。"""
         if target_level < 1:
             raise ValueError("目標等級必須大於或等於 1。")
         return sum(self.exp_to_next_level(lv) for lv in range(1, target_level))
@@ -131,8 +100,6 @@ class RareDecorLevelRule:
 
 @dataclass(frozen=True)
 class CalculationInput:
-    """不可變輸入物件（Value Object），exp_to_next_level 允許為 None 表示使用者留空。"""
-
     category_name: str
     category_type: RareCategoryType
     current_level: int
@@ -141,8 +108,6 @@ class CalculationInput:
 
 @dataclass(frozen=True)
 class CalculationResult:
-    """不可變輸出物件（Value Object），欄位皆已正規化為確定數值。"""
-
     category_name: str
     category_type: RareCategoryType
     current_level: int
@@ -152,7 +117,6 @@ class CalculationResult:
     target_total_exp: int
     remaining_exp: int
     needed_seedlings: int
-    strategy_name: str
     strategy_breakdown: str
 
     @property
@@ -168,7 +132,7 @@ class CalculationResult:
 
 @dataclass(frozen=True)
 class HistoryRecord:
-    """Entity：為計算結果加上唯一識別碼，讓單筆刪除不依賴容易位移的索引值。"""
+    """為計算結果加上唯一 ID，避免刪除時因 List Index 位移造成錯刪。"""
 
     record_id: str
     result: CalculationResult
@@ -179,8 +143,6 @@ class HistoryRecord:
 
 
 class RareDecorCalculator:
-    """核心計算服務，透過依賴注入接收等級規則與點數策略。"""
-
     def __init__(
         self,
         level_rule: RareDecorLevelRule,
@@ -221,7 +183,6 @@ class RareDecorCalculator:
             target_total_exp=target_total_exp,
             remaining_exp=remaining_exp,
             needed_seedlings=needed_seedlings,
-            strategy_name=self._point_strategy.name,
             strategy_breakdown=self._point_strategy.breakdown_text,
         )
 
@@ -231,27 +192,25 @@ class RareDecorCalculator:
 # ==========================================
 
 class HistoryRepository(ABC):
-    """Repository Pattern：抽象化紀錄存取，讓 UI 不直接耦合儲存細節。"""
-
     @abstractmethod
     def add(self, result: CalculationResult) -> HistoryRecord:
-        """新增一筆紀錄並排在最前面。"""
+        pass
 
     @abstractmethod
     def list_all(self) -> list[HistoryRecord]:
-        """取得目前所有紀錄（最新在前）。"""
+        pass
 
     @abstractmethod
     def delete_by_id(self, record_id: str) -> None:
-        """依唯一識別碼刪除單筆紀錄。"""
+        pass
 
     @abstractmethod
     def clear(self) -> None:
-        """清空所有紀錄。"""
+        pass
 
 
 class StreamlitSessionHistoryRepository(HistoryRepository):
-    """將紀錄存於單次瀏覽器 Session 記憶體中；重新整理網頁即自動清除。"""
+    """僅存於單次瀏覽器 Session 記憶體中；重新整理網頁即自動清除。"""
 
     def __init__(self, session_key: str = "calculation_history") -> None:
         self._session_key = session_key
@@ -285,30 +244,26 @@ class StreamlitSessionHistoryRepository(HistoryRepository):
 # ==========================================
 
 class PikminCalculatorApp:
-    """負責 Streamlit 頁面呈現與互動，透過 DI 接收紀錄倉儲與規則物件。"""
-
     EXP_INPUT_KEY = "exp_to_next_level_input"
 
     def __init__(
         self,
         level_rule: RareDecorLevelRule,
         history_repo: HistoryRepository,
-        strategies: list[PointAcquisitionStrategy],
+        point_strategy: PointAcquisitionStrategy,
     ) -> None:
         self._level_rule = level_rule
         self._history_repo = history_repo
-        self._strategies = strategies
+        self._point_strategy = point_strategy
 
     def _reset_exp_input(self) -> None:
-        """Observer Callback：當等級變更時自動清空剩餘經驗輸入欄位。"""
+        # 切換等級時透過 callback 清空輸入框，避免殘留超出新等級上限的舊數值
         st.session_state[self.EXP_INPUT_KEY] = None
 
     def _handle_delete_record(self, record_id: str) -> None:
-        """Callback：在重繪前刪除指定紀錄，避免點兩次才更新。"""
         self._history_repo.delete_by_id(record_id)
 
     def _handle_clear_history(self) -> None:
-        """Callback：一鍵清空全部紀錄。"""
         self._history_repo.clear()
 
     def run(self) -> None:
@@ -319,10 +274,30 @@ class PikminCalculatorApp:
         )
 
         st.title("🌱 皮克敏稀有飾品等級計算器")
-        st.caption("資料僅保留於本次瀏覽器連線，重新整理頁面後所有紀錄將自動清除。")
+        st.caption("幫你快速算出還需要撿幾顆花苗，才能把這套稀有皮克敏全部湊齊。")
 
+        self._render_usage_guide()
         self._render_input_section()
         self._render_results_section()
+
+    def _render_usage_guide(self) -> None:
+        with st.expander("📖 不知道怎麼填？點我看使用說明", expanded=False):
+            st.markdown(
+                """
+                只要照著遊戲裡「稀有飾品進度」的畫面，依序填完 4 個欄位就能算出來：
+
+                1. **飾品類別名稱**：隨意輸入你想算的類別，方便待會在下方清單辨識（例如：`餐廳`、`美容院`、`水邊`）。
+                2. **稀有皮克敏總數**：選這個類別總共有幾隻稀有皮克敏（例如 7 色就選 **7色類別**，系統會自動算到升滿拿完全部黃金贈禮的目標等級）。
+                3. **目前稀有等級（Lv.）**：填入你現在的稀有等級數字。
+                4. **距離下一等級還需經驗**：直接照抄遊戲畫面顯示「離下一級還差多少點」。
+                   * 如果懶得看或剛升級，**直接留空也可以**：Lv.4 以上會自動當作還差 `5,000` 點（Lv.1～3 會自動用該等級滿額計算）。
+
+                ---
+                **💡 這個計算器是怎麼估算花苗數量的？**
+                * 統一以撿到一般花苗後「**拔出花苗（+30）→ 養到 4 心領飾品（+200）→ 放生（+20）**」，每隻共 **250 點**來估算。
+                * 計算紀錄只會暫存在這次開啟的網頁中；按下各列右邊的 🗑️ 可單筆刪除，**重新整理網頁後所有紀錄就會自動清空**。
+                """
+            )
 
     def _render_input_section(self) -> None:
         st.subheader("輸入目前進度")
@@ -369,13 +344,6 @@ class PikminCalculatorApp:
                 ),
             )
 
-        selected_strategy = st.radio(
-            "計算方式（單盆循環點數）",
-            options=self._strategies,
-            format_func=lambda strategy: strategy.name,
-            horizontal=True,
-        )
-
         if st.button("計算還需要幾個盆栽", type="primary", use_container_width=True):
             if not category_name.strip():
                 st.warning("請先輸入要計算的飾品類別名稱。")
@@ -383,7 +351,7 @@ class PikminCalculatorApp:
 
             calculator = RareDecorCalculator(
                 level_rule=self._level_rule,
-                point_strategy=selected_strategy,
+                point_strategy=self._point_strategy,
             )
             calc_input = CalculationInput(
                 category_name=category_name,
@@ -473,10 +441,7 @@ def create_app() -> PikminCalculatorApp:
     return PikminCalculatorApp(
         level_rule=RareDecorLevelRule(),
         history_repo=StreamlitSessionHistoryRepository(),
-        strategies=[
-            NormalSeedlingCycleStrategy(),
-            HugeSeedlingCycleStrategy(),
-        ],
+        point_strategy=NormalSeedlingCycleStrategy(),
     )
 
 
